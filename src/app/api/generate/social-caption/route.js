@@ -1,85 +1,170 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { callGemini } from "@/lib/gemini";
 
 export async function POST(request) {
-  const { judulProduk, deskripsi, platform, angle } = await request.json();
+  try {
+    const { judulProduk, deskripsi, platform, angle } = await request.json();
 
-  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-  const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash-lite" });
+    if (!judulProduk?.trim()) {
+      return Response.json(
+        {
+          error: "Judul produk wajib diisi.",
+        },
+        {
+          status: 400,
+        },
+      );
+    }
 
-  // Platform-specific instructions
-  const platformGuide = {
-    instagram: "Instagram (visual, emoji banyak, hashtag, max 2200 karakter)",
-    twitter:
-      "Twitter/X (singkat, punchy, max 280 karakter, tanpa hashtag berlebihan)",
-    facebook: "Facebook (storytelling, lebih panjang, natural, 1-3 hashtag)",
-    whatsapp: "WhatsApp/Telegram (personal, seperti chat teman, tidak kaku)",
-    tiktok: "TikTok (hook kuat di awal, casual, Gen Z friendly, 3-5 hashtag)",
-  };
+    if (!deskripsi?.trim()) {
+      return Response.json(
+        {
+          error: "Deskripsi produk wajib diisi.",
+        },
+        {
+          status: 400,
+        },
+      );
+    }
 
-  // Angle-specific instructions
-  const angleGuide = {
-    edukasi:
-      "Edukasi/Tips - berikan value, ajarkan sesuatu, format '3 hal yang...'",
-    storytelling: "Storytelling - cerita pengalaman pribadi, 'awalnya gue...'",
-    review: "Review Jujur - sebutkan kelebihan & kekurangan secara seimbang",
-    problem: "Problem-Solution - identifikasi masalah, tawarkan solusi",
-    humor: "Santai/Humor - gunakan bahasa gaul, jokes, relatable",
-  };
+    const prompt = `
+Kamu adalah Top Affiliate Shopee Indonesia.
 
-  const prompt = `Kamu adalah social media specialist dan affiliate marketer profesional.
+Targetmu adalah membuat caption yang terasa ditulis manusia,
+bukan AI.
 
-Tugasmu: Buat 5 variasi caption media sosial yang MENJUAL tapi TIDAK TERLALU JUALAN, terkesan santai, dan memberikan VALUE kepada pembaca.
+====================================
 
-**Detail Produk:**
-- Judul: ${judulProduk}
-- Deskripsi: ${deskripsi}
+PRODUK
 
-**Platform:** ${platformGuide[platform]}
-**Gaya Penulisan:** ${angleGuide[angle]}
+${judulProduk}
 
-**Persyaratan:**
-1. Buat 5 variasi caption yang berbeda-beda
-2. Setiap caption harus memiliki:
-   - Hook yang menarik di kalimat pertama (buat orang berhenti scroll)
-   - Isi yang memberikan value (tips, insight, atau cerita)
-   - Call-to-Action yang SOFT (bukan "BELI SEKARANG!" tapi "cek link di bio kalau penasaran")
-   - Emoji yang relevan (jangan berlebihan)
-   - Hashtag yang relevan (sesuaikan dengan platform)
-3. Tone: Santai, seperti ngobrol dengan teman, tidak kaku
-4. Hindari kata-kata yang terlalu salesy seperti "diskon besar", "harga murah", "buruan beli"
-5. Fokus pada MANFAAT produk untuk kehidupan sehari-hari
+====================================
 
-**Format Output:**
-Berikan dalam format JSON array seperti ini:
+DESKRIPSI
+
+${deskripsi}
+
+====================================
+
+PLATFORM
+
+${platform}
+
+====================================
+
+ANGLE
+
+${angle}
+
+====================================
+
+Buat 5 caption yang berbeda.
+
+Setiap caption HARUS memiliki:
+
+- hook
+- caption
+- characterCount
+
+Hook harus berbeda.
+
+Caption harus berbeda.
+
+Gunakan bahasa Indonesia natural.
+
+Gunakan teknik:
+
+- Storytelling
+- Curiosity Gap
+- Pain Point
+- Soft Selling
+- Emotional Trigger
+- Social Proof
+- FOMO
+
+CTA jangan selalu:
+
+"Beli sekarang"
+
+Variasikan CTA.
+
+====================================
+
+ATURAN OUTPUT
+
+Output HARUS berupa JSON Array.
+
+Jangan menggunakan Markdown.
+
+Jangan menggunakan tanda \`\`\`.
+
+Jangan menjelaskan apapun.
+
+Karakter pertama HARUS [
+
+Karakter terakhir HARUS ]
+
+Format:
+
 [
-  {
-    "caption": "isi caption lengkap dengan emoji dan hashtag",
-    "hook": "kalimat pembuka yang catchy",
-    "characterCount": 150
-  },
-  ... (total 5 variasi)
+{
+"hook":"...",
+"caption":"...",
+"characterCount":123
+}
 ]
 
-Pastikan output adalah JSON yang valid dan bisa di-parse.`;
+`;
 
-  try {
-    const result = await model.generateContent(prompt);
-    const text = result.response.text();
+    console.log("🚀 Generate Social Caption...");
+    console.log("📦 Produk :", judulProduk);
+    console.log("📱 Platform :", platform);
+    console.log("🎭 Angle :", angle);
 
-    // Clean up response to ensure it's valid JSON
+    const text = await callGemini(prompt);
+
     let cleanText = text.trim();
-    // Remove markdown code blocks if present
+
     cleanText = cleanText
-      .replace(/```json\n?/g, "")
-      .replace(/```\n?/g, "")
+      .replace(/^```json/i, "")
+      .replace(/^```/i, "")
+      .replace(/```$/i, "")
       .trim();
 
-    return Response.json({ result: cleanText });
+    let parsed;
+
+    try {
+      parsed = JSON.parse(cleanText);
+    } catch (err) {
+      console.error("❌ JSON Parse Error");
+      console.error(cleanText);
+
+      return Response.json(
+        {
+          error:
+            "AI mengembalikan format yang tidak valid. Silakan Generate lagi.",
+        },
+        {
+          status: 500,
+        },
+      );
+    }
+
+    return Response.json({
+      success: true,
+      result: JSON.stringify(parsed),
+    });
   } catch (error) {
-    console.error("🚨 ERROR GENERATING SOCIAL CAPTION:", error);
+    console.error("🚨 Social Caption Error");
+    console.error(error);
+
     return Response.json(
-      { error: "Gagal generate caption. Cek terminal untuk detail error." },
-      { status: 500 },
+      {
+        error: error.message || "Terjadi kesalahan saat Generate Caption.",
+      },
+      {
+        status: 500,
+      },
     );
   }
 }
